@@ -148,7 +148,9 @@ export async function endStoreTrial(
   if (!iap || !(await iap.initConnection())) return null;
   const owned = await ownedPurchase();
   if (!owned?.purchaseToken) throw new Error("No active Google Play subscription on this device.");
-  const { accountId } = await send("billing/startStorePurchase", undefined);
+  const { accountId } = await send("billing/startStorePurchase", {
+    replacePurchaseToken: owned.purchaseToken,
+  });
   return runPurchaseSheet(
     iap,
     offer.productId,

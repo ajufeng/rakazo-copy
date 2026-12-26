@@ -139,7 +139,7 @@ export function createStoreBilling(deps: {
         data: { storeCheckoutUntil: null },
       });
     },
-    async startStorePurchase(actor: Actor) {
+    async startStorePurchase(actor: Actor, replacePurchaseToken?: string) {
       if (!stores.length) throw new ClientError("NOT_FOUND", "Store billing is unavailable.");
       const { organizationId } = await managedOrganization(actor);
       return withCheckoutLease(prisma, organizationId, async (underLease) => {
@@ -152,14 +152,20 @@ export function createStoreBilling(deps: {
         await sync(account.customerId);
         return underLease(async (tx) => {
           const latest = await tx.billingAccount.findUniqueOrThrow({ where: { organizationId } });
-          // An active store trial can be replaced with an immediate no-trial plan on the same store account.
-          if (
-            latest.storePurchaseToken &&
-            latest.status === "trialing" &&
-            !latest.cancelAtPeriodEnd &&
-            latest.storeAccountId
-          )
+          // Replacing an active store trial verifies the device's token belongs to this workspace
+          // before the store payment sheet opens.
+          if (replacePurchaseToken) {
+            if (
+              !latest.storePurchaseToken ||
+              latest.status !== "trialing" ||
+              latest.cancelAtPeriodEnd ||
+              !latest.storeAccountId
+            )
+              throw new ClientError("CONFLICT", "Manage your existing subscription in Billing.");
+            if (latest.storePurchaseToken !== replacePurchaseToken)
+              throw new ClientError("FORBIDDEN", "This purchase belongs to a different workspace.");
             return { accountId: latest.storeAccountId };
+          }
           if (
             latest.storePurchaseToken ||
             hasBillingAccess(latest.status) ||

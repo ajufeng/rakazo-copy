@@ -245,7 +245,10 @@ dbTests("own-key plan", () => {
         state: "trialing",
         storeManaged: true,
       });
-      await expect(billing.startStorePurchase(actor)).resolves.toEqual(trialStart);
+      await expect(billing.startStorePurchase(actor, "other-token")).rejects.toThrow(
+        /different workspace/,
+      );
+      await expect(billing.startStorePurchase(actor, "trial-play")).resolves.toEqual(trialStart);
       play.buy("immediate-play", { accountId: trialStart.accountId, plan: "immediate" });
       play.update("immediate-play", { linkedPurchaseToken: "trial-play" });
       await billing.verifyStorePurchase(actor, "immediate-play");
