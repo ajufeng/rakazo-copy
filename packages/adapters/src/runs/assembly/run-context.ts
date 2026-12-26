@@ -242,6 +242,8 @@ export interface RunState {
    * attempt refuses own instruction writes rather than guessing.
    */
   ownInstructionsBaseline: string | undefined;
+  /** Set once this run posts a trial-upgrade card so repeated refusals stay quiet. */
+  trialUpgradePosted?: true;
   /** Set once this run archives its own bot: it may only finish its reply. */
   selfArchived?: true;
   /**
