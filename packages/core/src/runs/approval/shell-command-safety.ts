@@ -427,6 +427,10 @@ function detectBlockedSegment(tokens: string[], rawCommand: string, depth = 0): 
   if (bin === "find" && args.includes("-delete") && args.some(resolvesToRoot)) {
     return "Deleting from the root filesystem with find -delete is blocked.";
   }
+  if (bin === "find" && depth < 2) {
+    const findBlock = detectBlockedFindExec(args, rawCommand, depth);
+    if (findBlock) return findBlock;
+  }
   if (bin === "rm") {
     let recursive = false;
     let noPreserveRoot = false;
@@ -467,6 +471,45 @@ function detectBlockedSegment(tokens: string[], rawCommand: string, depth = 0): 
   return undefined;
 }
 
+function detectBlockedFindExec(
+  args: string[],
+  rawCommand: string,
+  depth: number,
+): string | undefined {
+  // Search roots are positional arguments before the first expression flag/predicate.
+  const searchRoots: string[] = [];
+  for (const arg of args) {
+    if (arg === "(" || arg === "!" || arg.startsWith("-")) break;
+    searchRoots.push(arg);
+  }
+  const effectiveRoot = searchRoots[0] ?? ".";
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i]!.toLowerCase();
+    if (flag !== "-exec" && flag !== "-execdir" && flag !== "-ok" && flag !== "-okdir") continue;
+    const innerTokens: string[] = [];
+    let j = i + 1;
+    while (j < args.length && args[j] !== ";" && args[j] !== "+") {
+      innerTokens.push(args[j] === "{}" ? effectiveRoot : args[j]!);
+      j++;
+    }
+    if (innerTokens.length > 0) {
+      const innerBlock = detectBlockedSegment(innerTokens, rawCommand, depth + 1);
+      if (innerBlock) return innerBlock;
+      if (searchRoots.some(resolvesToRoot)) {
+        const innerBin = binaryName(unwrapCommandWrappers(innerTokens)[0] ?? "");
+        if (innerBin === "rm" || innerBin === "chmod") {
+          return `Running ${innerBin} over the root filesystem via find ${flag} is blocked.`;
+        }
+      }
+    }
+    i = j;
+  }
+  return undefined;
+}
+
+const GIT_EXEC_FLAGS =
+  /^(-O|--open-files-in-pager|--ext-diff|--textconv|--difftool|--tool|--exec|--upload-pack|--receive-pack)(?:=|$)/;
+
 function isSafeGitSegment(args: string[]): boolean {
   // Only allow `-C <dir>` as a global flag on the fast path; `-c`, `--config-env`, `--exec-path`,
   // `--git-dir`, and `--work-tree` can inject arbitrary commands or target external repos.
@@ -482,7 +525,13 @@ function isSafeGitSegment(args: string[]): boolean {
   const sub = args[i]?.toLowerCase();
   if (!sub) return false;
   const rest = args.slice(i + 1);
-  if (rest.some((arg) => arg === "--output" || arg.startsWith("--output="))) return false;
+  if (
+    rest.some(
+      (arg) => arg === "--output" || arg.startsWith("--output=") || GIT_EXEC_FLAGS.test(arg),
+    )
+  ) {
+    return false;
+  }
   if (GIT_READ_ONLY_SUBCOMMANDS.has(sub)) return true;
   if (sub === "branch") {
     if (rest.length === 0) return true;
@@ -627,10 +676,10 @@ function hasUnsafeStandingFlags(cmd: string[]): boolean {
   const bin = binaryName(cmd[0]!);
   const args = cmd.slice(1);
   if (bin === "git") {
-    return args.some((arg) =>
-      /^(?:-c|--config-env|--exec-path|--git-dir|--work-tree|--upload-pack|--receive-pack|--exec)(?:=|$)/.test(
-        arg,
-      ),
+    return args.some(
+      (arg) =>
+        /^(?:-c|--config-env|--exec-path|--git-dir|--work-tree)(?:=|$)/.test(arg) ||
+        GIT_EXEC_FLAGS.test(arg),
     );
   }
   if (bin === "kubectl") {
@@ -665,6 +714,70 @@ function extractCommandKey(cmd: string[]): string | undefined {
   return normalizeCommandRuleValue(bin);
 }
 
+function detectBlockedInCommand(raw: string, depth = 0): string | undefined {
+  const parsed = tokenizeShell(raw);
+  for (const segment of parsed.segments) {
+    const blockReason = detectBlockedSegment(segment.tokens, raw, depth);
+    if (blockReason) return blockReason;
+  }
+  if (depth < 2) {
+    for (const sub of parsed.substitutions) {
+      const subBlock = detectBlockedInCommand(sub, depth + 1);
+      if (subBlock) return subBlock;
+    }
+  }
+  return undefined;
+}
+
+function collectNestedCommandKeys(
+  tokens: string[],
+  keys: Set<string>,
+  consequentialKeys: Set<string>,
+  depth = 0,
+): void {
+  if (depth >= 2) return;
+  const unwrapped = unwrapCommandWrappers(tokens);
+  if (unwrapped.length === 0) return;
+  const unwrappedKey = extractCommandKey(unwrapped);
+  if (unwrappedKey) {
+    keys.add(unwrappedKey);
+    consequentialKeys.add(unwrappedKey);
+  }
+  const bin = binaryName(unwrapped[0]!);
+  const args = unwrapped.slice(1);
+  if (bin === "find") {
+    for (let i = 0; i < args.length; i++) {
+      const flag = args[i]!.toLowerCase();
+      if (flag !== "-exec" && flag !== "-execdir" && flag !== "-ok" && flag !== "-okdir") continue;
+      const innerTokens: string[] = [];
+      let j = i + 1;
+      while (j < args.length && args[j] !== ";" && args[j] !== "+") {
+        innerTokens.push(args[j]!);
+        j++;
+      }
+      if (innerTokens.length > 0) {
+        collectNestedCommandKeys(innerTokens, keys, consequentialKeys, depth + 1);
+      }
+      i = j;
+    }
+  }
+  if (INLINE_SHELL_WRAPPERS.has(bin) || bin === "eval") {
+    const inner =
+      bin === "eval"
+        ? args.join(" ")
+        : (() => {
+            const cIndex = args.findIndex((arg) => /^-[a-zA-Z]*c$/.test(arg));
+            return cIndex >= 0 ? args[cIndex + 1] : undefined;
+          })();
+    if (inner) {
+      const innerParsed = tokenizeShell(inner);
+      for (const seg of innerParsed.segments) {
+        collectNestedCommandKeys(seg.tokens, keys, consequentialKeys, depth + 1);
+      }
+    }
+  }
+}
+
 export function classifyShellCommand(command: string): ShellCommandVerdict {
   const trimmed = command.trim();
   if (!trimmed) {
@@ -676,17 +789,15 @@ export function classifyShellCommand(command: string): ShellCommandVerdict {
     };
   }
   const parsed = tokenizeShell(trimmed);
-  for (const segment of parsed.segments) {
-    const blockReason = detectBlockedSegment(segment.tokens, trimmed);
-    if (blockReason) {
-      return {
-        tier: "blocked",
-        blockReason,
-        commandKeys: [],
-        consequentialCommandKeys: [],
-        allowsStandingCommandRule: false,
-      };
-    }
+  const blockReason = detectBlockedInCommand(trimmed);
+  if (blockReason) {
+    return {
+      tier: "blocked",
+      blockReason,
+      commandKeys: [],
+      consequentialCommandKeys: [],
+      allowsStandingCommandRule: false,
+    };
   }
   if (parsed.segments.length === 0) {
     return {
@@ -727,6 +838,26 @@ export function classifyShellCommand(command: string): ShellCommandVerdict {
     if (key) {
       keys.add(key);
       if (!safe) consequentialKeys.add(key);
+    }
+    // Include commands hidden behind transparent wrappers (`env rm`, `sudo rm`, `bash -c 'rm'`)
+    // so Block / Always ask rules still match them (while keeping `allKeysValid` false).
+    if (!safe) {
+      const unwrapped = unwrapCommandWrappers(segment.tokens);
+      if (unwrapped.length > 0 && unwrapped[0] !== cmd[0]) {
+        collectNestedCommandKeys(segment.tokens, keys, consequentialKeys);
+      } else if (
+        INLINE_SHELL_WRAPPERS.has(binaryName(cmd[0]!)) ||
+        binaryName(cmd[0]!) === "eval" ||
+        binaryName(cmd[0]!) === "find"
+      ) {
+        collectNestedCommandKeys(cmd, keys, consequentialKeys);
+      }
+    }
+  }
+  for (const sub of parsed.substitutions) {
+    const subParsed = tokenizeShell(sub);
+    for (const seg of subParsed.segments) {
+      collectNestedCommandKeys(seg.tokens, keys, consequentialKeys);
     }
   }
 
@@ -823,8 +954,13 @@ function stripPythonCommentsAndPlainStrings(code: string): string {
  */
 const SAFE_BROWSER_IMPORT_STATEMENT = /^\s*import\s+(?:json|re|math|time)\s*$/;
 const ANY_IMPORT_TOKEN = /\b(?:import|from)\b/;
+/**
+ * Python escape primitives plus Playwright methods that execute arbitrary JS (`evaluate*`,
+ * `wait_for_function`, `add_script_tag`), write/upload local files (`screenshot`, `pdf`,
+ * `set_input_files`, `save_as`), or intercept/issue network requests (`route`, `request`, `context`).
+ */
 const BROWSER_RUN_ESCAPE_PATTERN =
-  /\b(?:open|exec|eval|compile|getattr|setattr|delattr|globals|locals|vars|breakpoint|input|__[a-zA-Z0-9_]+__|f_builtins|f_globals)\b|\._p\b/;
+  /\b(?:open|exec|eval|compile|getattr|setattr|delattr|globals|locals|vars|breakpoint|input|__[a-zA-Z0-9_]+__|f_builtins|f_globals)\b|\.(?:_p|evaluate|evaluate_all|evaluate_handle|eval_on_selector|eval_on_selector_all|wait_for_function|screenshot|pdf|set_input_files|save_as|add_script_tag|add_init_script|expose_function|expose_binding|route|request|context)\b/;
 
 export function browserRunRequiresApproval(code: string): boolean {
   const normalized = code.normalize("NFKC").replace(/\\\r?\n/g, " ");

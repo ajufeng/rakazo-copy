@@ -10,6 +10,8 @@ export type TokenizedSegment = {
 
 type TokenizedShell = {
   segments: TokenizedSegment[];
+  /** Inner command strings found inside `$(...)` or backticks (including inside double quotes). */
+  substitutions: string[];
   hasRedirection: boolean;
   hasSubstitution: boolean;
   hasBackground: boolean;
@@ -267,12 +269,88 @@ export function tokenizeShell(input: string): TokenizedShell {
   flushSegment();
   return {
     segments,
+    substitutions: extractSubstitutions(input),
     hasRedirection,
     hasSubstitution,
     hasBackground,
     hasUnclosedQuote: inSingle || inDouble || inAnsiSingle,
     hasAnsiQuote,
   };
+}
+
+/**
+ * Extract inner command strings from `$(...)` and backticks (outside single quotes, including
+ * inside double quotes) so hard blocks and Block/Ask command rules inspect substituted commands.
+ */
+function extractSubstitutions(input: string): string[] {
+  const results: string[] = [];
+  let inSingle = false;
+  let inDouble = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    const next = input[i + 1];
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (ch === "\\" && next !== undefined) {
+      i++;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (ch === "$" && next === "(") {
+      let depth = 1;
+      let j = i + 2;
+      let subSingle = false;
+      let subDouble = false;
+      while (j < input.length && depth > 0) {
+        const c = input[j]!;
+        if (subSingle) {
+          if (c === "'") subSingle = false;
+        } else if (c === "\\" && j + 1 < input.length) {
+          j++;
+        } else if (c === "'" && !subDouble) {
+          subSingle = true;
+        } else if (c === '"') {
+          subDouble = !subDouble;
+        } else if (!subDouble && c === "(") {
+          depth++;
+        } else if (!subDouble && c === ")") {
+          depth--;
+          if (depth === 0) break;
+        }
+        j++;
+      }
+      const inner = input.slice(i + 2, j).trim();
+      if (inner) results.push(inner);
+      i = j;
+      continue;
+    }
+    if (ch === "`") {
+      let j = i + 1;
+      let inner = "";
+      while (j < input.length && input[j] !== "`") {
+        if (input[j] === "\\" && j + 1 < input.length) {
+          inner += input[j + 1];
+          j += 2;
+          continue;
+        }
+        inner += input[j];
+        j++;
+      }
+      if (inner.trim()) results.push(inner.trim());
+      i = j;
+    }
+  }
+  return results;
 }
 
 /** Linear-time fork-bomb detector (avoids polynomial regex backtracking). */
