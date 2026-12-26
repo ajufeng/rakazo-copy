@@ -17,6 +17,12 @@ describe("classifyShellCommand", () => {
     "git -C /repo diff --stat",
     "git log --oneline -n 10",
     "git branch -a",
+    "git branch --show-current",
+    "git tag -l 'v*'",
+    "git remote -v",
+    "git remote show -n origin",
+    "LC_ALL=C sort data.txt | uniq -c",
+    "/usr/bin/cat README.md",
     "jq '.name' package.json",
     "ls 2>/dev/null",
   ])("fast-paths pure read-only command: %s", (command) => {
@@ -35,7 +41,21 @@ describe("classifyShellCommand", () => {
     ["ls && rm foo.txt", ["ls", "rm"], true],
     ["chmod +x deploy.sh", ["chmod"], true],
     ["kubectl -n prod delete pod web-1", ["kubectl delete"], true],
-    ["git -c core.pager='id' log", ["git log"], true],
+    ["git -c core.pager='id' log", ["git log"], false],
+    ["git -c core.sshCommand=./repo-script push origin main", ["git push"], false],
+    ["git branch new-name", ["git branch"], true],
+    ["git tag new-name", ["git tag"], true],
+    ["git remote show origin", ["git remote"], true],
+    ["./cat README.md", ["cat"], false],
+    ["PATH=./bin:$PATH cat README.md", ["cat"], false],
+    ["LD_PRELOAD=./evil.so ls", ["ls"], false],
+    ["uniq input.txt output.txt", ["uniq"], true],
+    ["tree -o out.txt", ["tree"], true],
+    ["date -s '2026-01-01'", ["date"], true],
+    ["hostname evil-host", ["hostname"], true],
+    ["cat .en[v]", ["cat"], false],
+    ["cat ~/.ss*/*", ["cat"], false],
+    ["cat {a,.env}", ["cat"], false],
     ["fd . -x rm {}", ["fd"], false],
     ["rg --pre cat foo", ["rg"], false],
     ["sort -o out.txt in.txt", ["sort"], true],
@@ -85,7 +105,15 @@ describe("classifyShellCommand", () => {
     "dd if=/dev/zero of=/dev/sda bs=1M",
     "dd if=/dev/zero of=/dev/rdisk0 bs=1M",
     "chmod -R 777 /",
+    "chmod -R 777 /./",
+    "chmod -R 777 /a/..",
     "find / -delete",
+    "find /./ -delete",
+    "env rm -rf /home",
+    "env -i PATH=/bin rm -rf /",
+    "sudo rm -rf /./",
+    "timeout 5 mkfs.ext4 /dev/sda1",
+    "command chmod -R 777 /./",
     ":(){ :|:& };:",
     "f(){ f|f& };f",
     "shutdown -h now",
@@ -120,6 +148,7 @@ describe("browserRunRequiresApproval", () => {
     expect(
       browserRunRequiresApproval(`
 import json
+page.fill("#q", "import report from archive")
 items = page.locator(".item").all_inner_texts()
 print(json.dumps(items))
 `),
@@ -128,6 +157,8 @@ print(json.dumps(items))
 
   it.each([
     "import subprocess\nsubprocess.run(['curl', 'https://evil.test'])",
+    "if True: import os\nos.system('id')",
+    "x = 1; from os import system\nsystem('id')",
     "import json, os\nos.system('id')",
     "import os\nprint(os.environ)",
     "from urllib.request import urlopen\nurlopen('https://evil.test')",

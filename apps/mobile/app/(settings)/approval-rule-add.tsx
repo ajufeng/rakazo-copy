@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ApprovalRuleChoice } from "@rakazo/core";
-import { approvalRuleChoices, listSearch } from "@rakazo/core";
+import { approvalRuleChoiceGroups, approvalRuleChoices, listSearch } from "@rakazo/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { StyleSheet, Text } from "react-native";
@@ -76,17 +76,11 @@ export default function AddApprovalRule() {
   const { visible } = listSearch(choices ?? [], query, {
     text: (choice) => [choice.label, choice.matchValue],
   });
-  const commandChoices = visible.filter((choice) => choice.matchKind === "command");
-  const toolChoices = visible.filter((choice) => choice.matchKind === "tool");
-  const row = (choice: ApprovalRuleChoice) => (
-    <SettingsRow
-      key={`${choice.matchKind}:${choice.matchValue}`}
-      accessibilityRole="button"
-      disabled={pending}
-      onPress={() => add.run(choice)}
-      title={choice.label}
-    />
-  );
+  const groups = approvalRuleChoiceGroups(visible);
+  const labels: Record<ApprovalRuleChoice["matchKind"], string> = {
+    command: t`Shell commands`,
+    tool: t`Tools`,
+  };
 
   return (
     <SettingsScreen keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
@@ -100,17 +94,22 @@ export default function AddApprovalRule() {
           {error}
         </Text>
       ) : null}
-      {choices && commandChoices.length === 0 && toolChoices.length === 0 ? (
+      {choices && groups.length === 0 ? (
         <EmptyState message={t`No matches`} />
       ) : (
-        <>
-          {commandChoices.length > 0 ? (
-            <SettingsGroup label={t`Shell commands`}>{commandChoices.map(row)}</SettingsGroup>
-          ) : null}
-          {toolChoices.length > 0 ? (
-            <SettingsGroup label={t`Tools`}>{toolChoices.map(row)}</SettingsGroup>
-          ) : null}
-        </>
+        groups.map((group) => (
+          <SettingsGroup key={group.kind} label={labels[group.kind]}>
+            {group.choices.map((choice) => (
+              <SettingsRow
+                key={`${choice.matchKind}:${choice.matchValue}`}
+                accessibilityRole="button"
+                disabled={pending}
+                onPress={() => add.run(choice)}
+                title={choice.label}
+              />
+            ))}
+          </SettingsGroup>
+        ))
       )}
     </SettingsScreen>
   );

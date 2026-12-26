@@ -250,3 +250,20 @@ export function approvalRuleChoices(
   );
   return [...toolChoices, ...commandChoices].sort((a, b) => a.label.localeCompare(b.label));
 }
+
+type ApprovalRuleChoiceGroup = {
+  kind: "command" | "tool";
+  choices: ApprovalRuleChoice[];
+};
+
+/** Split filtered rule choices into non-empty shell command and built-in tool groups. */
+export function approvalRuleChoiceGroups(
+  choices: ReadonlyArray<ApprovalRuleChoice>,
+): ApprovalRuleChoiceGroup[] {
+  const commands = choices.filter((choice) => choice.matchKind === "command");
+  const tools = choices.filter((choice) => choice.matchKind === "tool");
+  return [
+    ...(commands.length > 0 ? [{ kind: "command" as const, choices: commands }] : []),
+    ...(tools.length > 0 ? [{ kind: "tool" as const, choices: tools }] : []),
+  ];
+}

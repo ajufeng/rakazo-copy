@@ -3,16 +3,32 @@
  * `browser_run` scripts.
  *
  * Design:
- * - Safe read-only inspection commands (with no redirections, subshell escapes, dangerous flags,
- *   or sensitive credential file reads) take the fast path (ungated, 0 LLM calls).
+ * - Safe read-only inspection commands (trusted executable paths, benign env vars, no redirections,
+ *   no unresolved shell expansions/substitutions, no dangerous flags, no sensitive credential path
+ *   reads) take the fast path (ungated, 0 LLM calls).
  * - Everything else (writes, deletes, network calls, scripts, package installs, unknown binaries,
- *   redirections, subshells, sensitive path reads) is consequential and routes through Ask / Auto
- *   Review / saved rules.
+ *   redirections, subshells, globs/expansions, sensitive path reads) is consequential and routes
+ *   through Ask / Auto Review / saved rules.
  * - Catastrophic commands (`rm -rf /`, `mkfs`, fork bombs, raw disk writes, `chmod -R 777 /`) are
- *   hard-blocked in every mode, including Never ask.
+ *   hard-blocked in every mode, including Never ask, even behind transparent wrappers like `env` or
+ *   `sudo`.
  * - Broad interpreters/wrappers (`bash`, `sh`, `python`, `node`, `eval`, `sudo`, `docker run`,
- *   `npm run`, etc.) cannot be saved as standing `Always allow` command rules.
+ *   `npm run`, etc.) and execution-changing flags (`git -c`, unsafe env assignments, relative paths)
+ *   cannot be saved as or matched by standing `Always allow` command rules.
  */
+
+import type { TokenizedSegment } from "./shell-command-lexer.js";
+import {
+  binaryName,
+  canonicalizeAbsolutePath,
+  hasForkBomb,
+  hasUnsafeLeadingEnv,
+  isTrustedExecutablePath,
+  resolvesToRoot,
+  splitLeadingEnv,
+  tokenizeShell,
+  unwrapCommandWrappers,
+} from "./shell-command-lexer.js";
 
 type ShellCommandTier = "safe" | "consequential" | "blocked";
 
@@ -25,7 +41,8 @@ type ShellCommandVerdict = {
   consequentialCommandKeys: string[];
   /**
    * Whether every consequential segment can be saved as a narrow `matchKind: "command"` standing
-   * rule. False for shell wrappers, interpreters, subshells, redirections, or sensitive reads.
+   * rule. False for shell wrappers, interpreters, subshells, redirections, unsafe flags/env, or
+   * sensitive reads.
    */
   allowsStandingCommandRule: boolean;
 };
@@ -39,8 +56,10 @@ export function normalizeCommandRuleValue(raw: string): string | undefined {
 }
 
 /**
- * Pure read-only commands that neither modify state nor make network calls when run without
- * redirections, command substitutions, or sensitive credential path reads.
+ * Pure read-only commands that neither modify state nor make network calls when run from a trusted
+ * path without redirections, unresolved expansions, command substitutions, or sensitive path reads.
+ * Utilities with write-capable arguments (`uniq`, `tree`, `date`, `hostname`, `sort`, `find`, `fd`,
+ * `rg`, `yq`, `jq`, `git`) are checked individually in `isSafeSegment`.
  */
 const SAFE_READ_ONLY_COMMANDS = new Set([
   "ls",
@@ -61,10 +80,8 @@ const SAFE_READ_ONLY_COMMANDS = new Set([
   "whereis",
   "type",
   "uname",
-  "hostname",
   "whoami",
   "id",
-  "date",
   "cal",
   "df",
   "du",
@@ -72,7 +89,6 @@ const SAFE_READ_ONLY_COMMANDS = new Set([
   "uptime",
   "ps",
   "pgrep",
-  "tree",
   "realpath",
   "readlink",
   "basename",
@@ -84,7 +100,6 @@ const SAFE_READ_ONLY_COMMANDS = new Set([
   "cmp",
   "diff",
   "comm",
-  "uniq",
   "cut",
   "tr",
   "fold",
@@ -113,6 +128,15 @@ const FIND_MUTATING_FLAGS = new Set([
   "-fls",
 ]);
 
+const UNIQ_VALUE_FLAGS = new Set([
+  "-f",
+  "-s",
+  "-w",
+  "--skip-fields",
+  "--skip-chars",
+  "--check-chars",
+]);
+
 const GIT_READ_ONLY_SUBCOMMANDS = new Set([
   "status",
   "diff",
@@ -128,6 +152,19 @@ const GIT_READ_ONLY_SUBCOMMANDS = new Set([
   "grep",
   "rev-list",
   "merge-base",
+]);
+
+const GIT_BRANCH_VALUE_FLAGS = new Set([
+  "--format",
+  "--sort",
+  "--contains",
+  "--no-contains",
+  "--merged",
+  "--no-merged",
+  "--points-at",
+  "--color",
+  "--abbrev",
+  "--column",
 ]);
 
 /** Commands that take a meaningful subcommand as their second token in rule keys. */
@@ -263,7 +300,15 @@ const NON_STANDING_SUBCOMMANDS = new Set([
 ]);
 
 /** Bare subcommand binaries that are too broad without a subcommand for `Always allow`. */
-const NON_STANDING_BARE_BINARIES = new Set(["git", "docker", "kubectl", "gh", "pnpm", "npm", "yarn"]);
+const NON_STANDING_BARE_BINARIES = new Set([
+  "git",
+  "docker",
+  "kubectl",
+  "gh",
+  "pnpm",
+  "npm",
+  "yarn",
+]);
 
 export function commandAllowsStandingApproval(commandKey: string): boolean {
   const normalized = normalizeCommandRuleValue(commandKey);
@@ -301,229 +346,9 @@ function readsProtectedPath(args: readonly string[]): boolean {
   return args.some((arg) => PROTECTED_CREDENTIAL_PATH.test(arg));
 }
 
-type TokenizedShell = {
-  segments: string[][];
-  hasRedirection: boolean;
-  hasSubstitution: boolean;
-  hasBackground: boolean;
-  hasUnclosedQuote: boolean;
-  hasAnsiQuote: boolean;
-};
-
-const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-
-/**
- * Quote-aware shell lexer that extracts command segments separated by `&&`, `||`, `;`, `|`, `&`,
- * `(`, `)`, `{`, `}`, or newlines, while flagging output redirections, ANSI-C quotes, and
- * command/process substitutions.
- */
-function tokenizeShell(input: string): TokenizedShell {
-  const segments: string[][] = [];
-  let currentSegment: string[] = [];
-  let currentToken = "";
-  let inSingle = false;
-  let inDouble = false;
-  let inAnsiSingle = false;
-  let hasRedirection = false;
-  let hasSubstitution = false;
-  let hasBackground = false;
-  let hasAnsiQuote = false;
-
-  const flushToken = () => {
-    if (currentToken.length > 0) {
-      currentSegment.push(currentToken);
-      currentToken = "";
-    }
-  };
-  const flushSegment = () => {
-    flushToken();
-    if (currentSegment.length > 0) {
-      segments.push(currentSegment);
-      currentSegment = [];
-    }
-  };
-
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i]!;
-    const next = input[i + 1];
-
-    if (inAnsiSingle) {
-      if (ch === "\\" && next !== undefined) {
-        currentToken += next;
-        i++;
-        continue;
-      }
-      if (ch === "'") inAnsiSingle = false;
-      else currentToken += ch;
-      continue;
-    }
-
-    if (inSingle) {
-      if (ch === "'") inSingle = false;
-      else currentToken += ch;
-      continue;
-    }
-
-    if (inDouble) {
-      if (ch === "\\" && next !== undefined) {
-        currentToken += next;
-        i++;
-        continue;
-      }
-      if (ch === '"') {
-        inDouble = false;
-        continue;
-      }
-      if (ch === "`" || (ch === "$" && next === "(")) {
-        hasSubstitution = true;
-      }
-      currentToken += ch;
-      continue;
-    }
-
-    // Outside quotes
-    if (ch === "\\" && next !== undefined) {
-      if (next === "\n") {
-        i++;
-        continue;
-      }
-      currentToken += next;
-      i++;
-      continue;
-    }
-    if (ch === "$" && next === "'") {
-      hasAnsiQuote = true;
-      inAnsiSingle = true;
-      i++;
-      continue;
-    }
-    if (ch === "$" && next === '"') {
-      hasAnsiQuote = true;
-      inDouble = true;
-      i++;
-      continue;
-    }
-    if (ch === "'") {
-      inSingle = true;
-      continue;
-    }
-    if (ch === '"') {
-      inDouble = true;
-      continue;
-    }
-    if (ch === "#" && currentToken.length === 0) {
-      while (i < input.length && input[i] !== "\n") i++;
-      flushSegment();
-      continue;
-    }
-    if (ch === "`" || (ch === "$" && next === "(")) {
-      hasSubstitution = true;
-      currentToken += ch;
-      continue;
-    }
-    if ((ch === "<" || ch === ">") && next === "(") {
-      hasSubstitution = true;
-      currentToken += ch;
-      continue;
-    }
-    if (ch === "(" || ch === ")" || ch === "{" || ch === "}") {
-      flushSegment();
-      continue;
-    }
-    if (ch === ">") {
-      hasRedirection = true;
-      flushToken();
-      if (next === ">" || next === "&" || next === "|") i++;
-      continue;
-    }
-    if (ch === "<") {
-      if (next === ">") {
-        hasRedirection = true;
-        flushToken();
-        i++;
-        continue;
-      }
-      if (next === "<") {
-        flushToken();
-        i++;
-        if (input[i + 1] === "<" || input[i + 1] === "-") i++;
-        continue;
-      }
-      flushToken();
-      continue;
-    }
-    if (ch === "&" && next === ">") {
-      hasRedirection = true;
-      flushToken();
-      i++;
-      if (input[i + 1] === ">") i++;
-      continue;
-    }
-    if (ch === "\n" || ch === ";") {
-      flushSegment();
-      continue;
-    }
-    if (ch === "|") {
-      flushSegment();
-      if (next === "|" || next === "&") i++;
-      continue;
-    }
-    if (ch === "&") {
-      if (next === "&") {
-        flushSegment();
-        i++;
-        continue;
-      }
-      hasBackground = true;
-      flushSegment();
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      flushToken();
-      continue;
-    }
-    // Strip fd prefix before `>` (e.g. `2>/dev/null` or `2>&1`), checking exact target boundary.
-    if (/^\d+$/.test(currentToken + ch) && next === ">") {
-      const fdTarget = input.slice(i + 2).trimStart();
-      if (
-        !/^\/dev\/null(?:[\s;|&)}]|$)/.test(fdTarget) &&
-        !/^&[12](?:[\s;|&)}]|$)/.test(fdTarget)
-      ) {
-        hasRedirection = true;
-      }
-      currentToken = "";
-      i++; // consume `>`
-      if (input[i + 1] === ">" || input[i + 1] === "&") i++;
-      continue;
-    }
-    currentToken += ch;
-  }
-
-  flushSegment();
-  return {
-    segments,
-    hasRedirection,
-    hasSubstitution,
-    hasBackground,
-    hasUnclosedQuote: inSingle || inDouble || inAnsiSingle,
-    hasAnsiQuote,
-  };
-}
-
-function binaryName(token: string): string {
-  const slash = token.lastIndexOf("/");
-  return (slash >= 0 ? token.slice(slash + 1) : token).toLowerCase();
-}
-
-function stripLeadingEnv(tokens: string[]): string[] {
-  let index = 0;
-  while (index < tokens.length && ENV_ASSIGNMENT.test(tokens[index]!)) index++;
-  return tokens.slice(index);
-}
-
-const FORK_BOMB_PATTERN =
-  /(?:^|[;\s])([A-Za-z_:][A-Za-z0-9_:]*)\s*\(\s*\)\s*\{[^}]*\1\s*\|\s*\1[^}]*&/;
 const RAW_BLOCK_DEVICE_REDIR = />\s*\/dev\/(?:r?disk|sd|nvme|hd|vd|xvd|mmcblk)/i;
+const INLINE_SHELL_WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "ash", "ksh"]);
+
 const CATASTROPHIC_RM_TARGETS = new Set([
   "/",
   "/*",
@@ -548,16 +373,15 @@ const CATASTROPHIC_RM_TARGETS = new Set([
   "/Users",
   "/home",
 ]);
-const INLINE_SHELL_WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "ash", "ksh"]);
 
 function detectBlockedSegment(tokens: string[], rawCommand: string, depth = 0): string | undefined {
-  if (FORK_BOMB_PATTERN.test(rawCommand)) {
+  if (hasForkBomb(rawCommand)) {
     return "Fork bombs are blocked.";
   }
   if (RAW_BLOCK_DEVICE_REDIR.test(rawCommand)) {
     return "Writing directly to raw block devices is blocked.";
   }
-  const cmd = stripLeadingEnv(tokens);
+  const cmd = unwrapCommandWrappers(tokens);
   if (cmd.length === 0) return undefined;
   const bin = binaryName(cmd[0]!);
   const args = cmd.slice(1);
@@ -574,7 +398,7 @@ function detectBlockedSegment(tokens: string[], rawCommand: string, depth = 0): 
     if (inner) {
       const innerParsed = tokenizeShell(inner);
       for (const seg of innerParsed.segments) {
-        const innerBlock = detectBlockedSegment(seg, inner, depth + 1);
+        const innerBlock = detectBlockedSegment(seg.tokens, inner, depth + 1);
         if (innerBlock) return innerBlock;
       }
     }
@@ -596,11 +420,11 @@ function detectBlockedSegment(tokens: string[], rawCommand: string, depth = 0): 
     bin === "chmod" &&
     args.some((arg) => arg === "-R" || arg === "--recursive") &&
     args.some((arg) => arg === "777" || arg === "0777" || arg === "a+rwx") &&
-    args.some((arg) => arg === "/" || arg === "/*")
+    args.some(resolvesToRoot)
   ) {
     return "Making the root filesystem world-writable is blocked.";
   }
-  if (bin === "find" && args.includes("-delete") && args.some((arg) => arg === "/" || arg === "/*")) {
+  if (bin === "find" && args.includes("-delete") && args.some(resolvesToRoot)) {
     return "Deleting from the root filesystem with find -delete is blocked.";
   }
   if (bin === "rm") {
@@ -630,6 +454,9 @@ function detectBlockedSegment(tokens: string[], rawCommand: string, depth = 0): 
     if (
       recursive &&
       targets.some((target) => {
+        if (resolvesToRoot(target)) return true;
+        const canonical = canonicalizeAbsolutePath(target);
+        if (canonical && CATASTROPHIC_RM_TARGETS.has(canonical)) return true;
         const cleaned = target.replace(/\/+$/, "") || "/";
         return CATASTROPHIC_RM_TARGETS.has(target) || CATASTROPHIC_RM_TARGETS.has(cleaned);
       })
@@ -658,13 +485,54 @@ function isSafeGitSegment(args: string[]): boolean {
   if (rest.some((arg) => arg === "--output" || arg.startsWith("--output="))) return false;
   if (GIT_READ_ONLY_SUBCOMMANDS.has(sub)) return true;
   if (sub === "branch") {
-    return !rest.some((arg) => /^-[dDmMfFcC]$|^--(delete|move|copy|force)$/.test(arg));
+    if (rest.length === 0) return true;
+    let hasListFlag = false;
+    let positionalCount = 0;
+    for (let j = 0; j < rest.length; j++) {
+      const arg = rest[j]!;
+      if (arg === "--") {
+        positionalCount += rest.length - j - 1;
+        break;
+      }
+      if (
+        /^-(?:[a-zA-Z]*[dDmMcCfFut])|^--(?:delete|move|copy|force|set-upstream-to|unset-upstream|edit-description|create-reflog|track|no-track)(?:=|$)/.test(
+          arg,
+        )
+      ) {
+        return false;
+      }
+      if (arg === "--list") {
+        hasListFlag = true;
+        continue;
+      }
+      if (GIT_BRANCH_VALUE_FLAGS.has(arg)) {
+        j++;
+        continue;
+      }
+      if (arg.startsWith("-")) continue;
+      positionalCount++;
+    }
+    return positionalCount === 0 || hasListFlag;
   }
   if (sub === "tag") {
-    return !rest.some((arg) => /^-[dfasu]$|^--(delete|force|annotate|sign)$/.test(arg));
+    if (rest.length === 0) return true;
+    if (
+      rest.some((arg) =>
+        /^-(?:[a-zA-Z]*[dfasumF])|^--(?:delete|force|annotate|sign|local-user|message|file|cleanup)(?:=|$)/.test(
+          arg,
+        ),
+      )
+    ) {
+      return false;
+    }
+    return rest.includes("-l") || rest.includes("--list");
   }
   if (sub === "remote") {
-    return rest.length === 0 || rest[0] === "-v" || rest[0] === "--verbose" || rest[0] === "show";
+    if (rest.length === 0) return true;
+    if (rest.every((arg) => arg === "-v" || arg === "--verbose")) return true;
+    if (rest[0] === "show") return rest.includes("-n");
+    if (rest[0] === "get-url") return true;
+    return false;
   }
   if (sub === "config") {
     return (
@@ -676,13 +544,56 @@ function isSafeGitSegment(args: string[]): boolean {
   return false;
 }
 
-function isSafeSegment(tokens: string[]): boolean {
-  const cmd = stripLeadingEnv(tokens);
+function isSafeUniqArgs(args: string[]): boolean {
+  let positional = 0;
+  let endOfFlags = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (!endOfFlags && arg === "--") {
+      endOfFlags = true;
+      continue;
+    }
+    if (!endOfFlags && UNIQ_VALUE_FLAGS.has(arg)) {
+      i++;
+      continue;
+    }
+    if (!endOfFlags && arg.startsWith("-") && arg.length > 1) continue;
+    positional++;
+    // Second positional argument is an output file that `uniq` overwrites.
+    if (positional > 1) return false;
+  }
+  return true;
+}
+
+function isSafeSegment(segment: TokenizedSegment): boolean {
+  if (segment.hasExpansion) return false;
+  const { envNames, cmd } = splitLeadingEnv(segment.tokens);
+  if (hasUnsafeLeadingEnv(envNames)) return false;
   if (cmd.length === 0) return true;
+  if (!isTrustedExecutablePath(cmd[0]!)) return false;
   const bin = binaryName(cmd[0]!);
   const args = cmd.slice(1);
   if (readsProtectedPath(args)) return false;
   if (SAFE_READ_ONLY_COMMANDS.has(bin)) return true;
+  if (bin === "uniq") return isSafeUniqArgs(args);
+  if (bin === "tree") {
+    return !args.some(
+      (arg) =>
+        arg === "-o" || arg.startsWith("-o") || arg === "--output" || arg.startsWith("--output="),
+    );
+  }
+  if (bin === "date") {
+    return (
+      !args.some((arg) => /^-(?:[a-zA-Z]*[sf])|^--(?:set|file)(?:=|$)/.test(arg)) &&
+      args.every((arg) => arg.startsWith("-") || arg.startsWith("+"))
+    );
+  }
+  if (bin === "hostname") {
+    return (
+      !args.some((arg) => arg === "-F" || arg === "--file" || arg.startsWith("--file=")) &&
+      args.every((arg) => arg.startsWith("-"))
+    );
+  }
   if (bin === "find") {
     return !args.some((arg) => FIND_MUTATING_FLAGS.has(arg.toLowerCase()));
   }
@@ -693,7 +604,10 @@ function isSafeSegment(tokens: string[]): boolean {
     return !args.some((arg) => arg === "--pre" || arg.startsWith("--pre="));
   }
   if (bin === "sort") {
-    return !args.some((arg) => arg === "-o" || arg.startsWith("-o") || arg === "--output" || arg.startsWith("--output="));
+    return !args.some(
+      (arg) =>
+        arg === "-o" || arg.startsWith("-o") || arg === "--output" || arg.startsWith("--output="),
+    );
   }
   if (bin === "yq") {
     return !args.some((arg) => arg === "-i" || arg === "--inplace");
@@ -705,8 +619,30 @@ function isSafeSegment(tokens: string[]): boolean {
   return false;
 }
 
-function extractCommandKey(tokens: string[]): string | undefined {
-  const cmd = stripLeadingEnv(tokens);
+/**
+ * Flags that let a subcommand binary execute arbitrary programs or target a different
+ * repo/daemon/cluster, disqualifying the call from standing `Always allow` command rules.
+ */
+function hasUnsafeStandingFlags(cmd: string[]): boolean {
+  const bin = binaryName(cmd[0]!);
+  const args = cmd.slice(1);
+  if (bin === "git") {
+    return args.some((arg) =>
+      /^(?:-c|--config-env|--exec-path|--git-dir|--work-tree|--upload-pack|--receive-pack|--exec)(?:=|$)/.test(
+        arg,
+      ),
+    );
+  }
+  if (bin === "kubectl") {
+    return args.some((arg) => arg === "--kubeconfig" || arg.startsWith("--kubeconfig="));
+  }
+  if (bin === "docker") {
+    return args.some((arg) => /^(?:-H|--host|--config)(?:=|$)/.test(arg));
+  }
+  return false;
+}
+
+function extractCommandKey(cmd: string[]): string | undefined {
   if (cmd.length === 0) return undefined;
   const bin = binaryName(cmd[0]!);
   if (!SUBCOMMAND_BINARIES.has(bin)) {
@@ -741,7 +677,7 @@ export function classifyShellCommand(command: string): ShellCommandVerdict {
   }
   const parsed = tokenizeShell(trimmed);
   for (const segment of parsed.segments) {
-    const blockReason = detectBlockedSegment(segment, trimmed);
+    const blockReason = detectBlockedSegment(segment.tokens, trimmed);
     if (blockReason) {
       return {
         tier: "blocked",
@@ -766,11 +702,25 @@ export function classifyShellCommand(command: string): ShellCommandVerdict {
   let allKeysValid = !parsed.hasSubstitution && !parsed.hasUnclosedQuote && !parsed.hasAnsiQuote;
   let anyProtectedRead = false;
   for (const segment of parsed.segments) {
-    const cmd = stripLeadingEnv(segment);
+    const { envNames, cmd } = splitLeadingEnv(segment.tokens);
+    if (hasUnsafeLeadingEnv(envNames)) {
+      allKeysValid = false;
+    }
     if (cmd.length === 0) continue;
+    if (!isTrustedExecutablePath(cmd[0]!)) {
+      allKeysValid = false;
+    }
     if (readsProtectedPath(cmd.slice(1))) anyProtectedRead = true;
     const key = extractCommandKey(cmd);
-    const safe = isSafeSegment(cmd);
+    const safe = isSafeSegment(segment);
+    if (!safe && hasUnsafeStandingFlags(cmd)) {
+      allKeysValid = false;
+    }
+    // A read-only command pushed off the fast path by an unresolved expansion cannot be
+    // standing-allowed (prevents saving `Always allow: cat` for `cat .en[v]`).
+    if (!safe && segment.hasExpansion && SAFE_READ_ONLY_COMMANDS.has(binaryName(cmd[0]!))) {
+      allKeysValid = false;
+    }
     if (!key || (!safe && !commandAllowsStandingApproval(key))) {
       allKeysValid = false;
     }
@@ -813,20 +763,77 @@ export function classifyShellCommand(command: string): ShellCommandVerdict {
 }
 
 /**
- * Pure Python AST-lite check for `browser_run` scripts.
- * Normalizes NFKC to defeat fullwidth Unicode identifier tricks, rejects any `import` other than
- * standalone `json`/`re`/`math`/`time`, rejects dunders and Python OS/file/escape primitives.
+ * Strip Python comments and non-f-string literals so statement checks inspect real Python code
+ * (including inline `if True: import os` or `; import subprocess`) without false-positives on text
+ * filled into page inputs. F-strings are intentionally left intact so embedded `{...}` expressions
+ * are still scanned.
  */
-const SAFE_BROWSER_IMPORT_LINE = /^\s*import\s+(?:json|re|math|time)\s*(?:#.*)?$/;
-const ANY_IMPORT_LINE = /^\s*(?:import|from)\b/;
+function stripPythonCommentsAndPlainStrings(code: string): string {
+  let out = "";
+  let i = 0;
+  while (i < code.length) {
+    const ch = code[i]!;
+    if (ch === "#") {
+      while (i < code.length && code[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      let prefixStart = i;
+      while (prefixStart > 0 && /[a-zA-Z]/.test(code[prefixStart - 1]!)) prefixStart--;
+      const prefix = code.slice(prefixStart, i).toLowerCase();
+      const isFString =
+        prefix.length > 0 &&
+        prefix.length <= 2 &&
+        prefix.includes("f") &&
+        (prefixStart === 0 || !/[A-Za-z0-9_]/.test(code[prefixStart - 1]!));
+      if (isFString) {
+        out += ch;
+        i++;
+        continue;
+      }
+      const triple = code.slice(i, i + 3) === ch.repeat(3);
+      const delim = triple ? ch.repeat(3) : ch;
+      i += delim.length;
+      out += " ";
+      while (i < code.length) {
+        if (code[i] === "\\" && !prefix.includes("r")) {
+          i += 2;
+          continue;
+        }
+        if (code.startsWith(delim, i)) {
+          i += delim.length;
+          break;
+        }
+        if (code[i] === "\n") out += "\n";
+        i++;
+      }
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/**
+ * Pure Python check for `browser_run` scripts.
+ * Normalizes NFKC to defeat fullwidth Unicode identifier tricks, inspects every Python statement
+ * (including inline `if True: import os` and semicolon-separated statements), allows only
+ * standalone `import json|re|math|time`, and rejects dunders and OS/file/escape primitives.
+ */
+const SAFE_BROWSER_IMPORT_STATEMENT = /^\s*import\s+(?:json|re|math|time)\s*$/;
+const ANY_IMPORT_TOKEN = /\b(?:import|from)\b/;
 const BROWSER_RUN_ESCAPE_PATTERN =
   /\b(?:open|exec|eval|compile|getattr|setattr|delattr|globals|locals|vars|breakpoint|input|__[a-zA-Z0-9_]+__|f_builtins|f_globals)\b|\._p\b/;
 
 export function browserRunRequiresApproval(code: string): boolean {
-  const normalized = code.normalize("NFKC");
-  if (BROWSER_RUN_ESCAPE_PATTERN.test(normalized)) return true;
-  for (const line of normalized.split(/\r?\n/)) {
-    if (ANY_IMPORT_LINE.test(line) && !SAFE_BROWSER_IMPORT_LINE.test(line)) return true;
+  const normalized = code.normalize("NFKC").replace(/\\\r?\n/g, " ");
+  const stripped = stripPythonCommentsAndPlainStrings(normalized);
+  if (BROWSER_RUN_ESCAPE_PATTERN.test(stripped)) return true;
+  for (const statement of stripped.split(/[\r\n;:]/)) {
+    if (ANY_IMPORT_TOKEN.test(statement) && !SAFE_BROWSER_IMPORT_STATEMENT.test(statement)) {
+      return true;
+    }
   }
   return false;
 }

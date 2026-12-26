@@ -10,6 +10,7 @@ import type { ApprovalRuleChoice } from "@rakazo/core";
 import {
   APPROVAL_RULE_EFFECTS,
   approvalRuleApplies,
+  approvalRuleChoiceGroups,
   approvalRuleChoices,
   approvalRuleEffectChoices,
   approvalRulePath,
@@ -242,21 +243,11 @@ function AddRulePicker({
   const { query, setQuery, visible } = useListSearch(choices, {
     text: (choice) => [choice.label, choice.matchValue],
   });
-  const commandChoices = visible.filter((choice) => choice.matchKind === "command");
-  const toolChoices = visible.filter((choice) => choice.matchKind === "tool");
-  const item = (choice: ApprovalRuleChoice) => (
-    <CommandItem
-      key={`${choice.matchKind}:${choice.matchValue}`}
-      value={`${choice.matchKind}:${choice.matchValue}`}
-      onSelect={() => {
-        setOpen(false);
-        setQuery("");
-        onPick(choice);
-      }}
-    >
-      {choice.label}
-    </CommandItem>
-  );
+  const groups = approvalRuleChoiceGroups(visible);
+  const headings: Record<ApprovalRuleChoice["matchKind"], string> = {
+    command: t`Shell commands`,
+    tool: t`Tools`,
+  };
   return (
     <Popover
       open={open}
@@ -283,17 +274,31 @@ function AddRulePicker({
             placeholder={t`Search tools or commands`}
           />
           <CommandList label={t`Tools and commands`}>
-            {commandChoices.length === 0 && toolChoices.length === 0 ? (
+            {groups.length === 0 ? (
               <p className="py-6 text-center text-body-sm text-muted-foreground">
                 <Trans>No matches</Trans>
               </p>
             ) : null}
-            {commandChoices.length > 0 ? (
-              <CommandGroup heading={t`Shell commands`}>{commandChoices.map(item)}</CommandGroup>
-            ) : null}
-            {toolChoices.length > 0 ? (
-              <CommandGroup heading={t`Tools`}>{toolChoices.map(item)}</CommandGroup>
-            ) : null}
+            {groups.map((group) => (
+              <CommandGroup key={group.kind} heading={headings[group.kind]}>
+                {group.choices.map((choice) => {
+                  const key = `${choice.matchKind}:${choice.matchValue}`;
+                  return (
+                    <CommandItem
+                      key={key}
+                      value={key}
+                      onSelect={() => {
+                        setOpen(false);
+                        setQuery("");
+                        onPick(choice);
+                      }}
+                    >
+                      {choice.label}
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            ))}
           </CommandList>
         </Command>
       </PopoverContent>
