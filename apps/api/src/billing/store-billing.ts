@@ -152,6 +152,14 @@ export function createStoreBilling(deps: {
         await sync(account.customerId);
         return underLease(async (tx) => {
           const latest = await tx.billingAccount.findUniqueOrThrow({ where: { organizationId } });
+          // An active store trial can be replaced with an immediate no-trial plan on the same store account.
+          if (
+            latest.storePurchaseToken &&
+            latest.status === "trialing" &&
+            !latest.cancelAtPeriodEnd &&
+            latest.storeAccountId
+          )
+            return { accountId: latest.storeAccountId };
           if (
             latest.storePurchaseToken ||
             hasBillingAccess(latest.status) ||
