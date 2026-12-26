@@ -482,20 +482,22 @@ function detectBlockedFindExec(
     if (arg === "(" || arg === "!" || arg.startsWith("-")) break;
     searchRoots.push(arg);
   }
-  const effectiveRoot = searchRoots[0] ?? ".";
+  const targetsRoot = searchRoots.some(resolvesToRoot);
   for (let i = 0; i < args.length; i++) {
     const flag = args[i]!.toLowerCase();
     if (flag !== "-exec" && flag !== "-execdir" && flag !== "-ok" && flag !== "-okdir") continue;
     const innerTokens: string[] = [];
     let j = i + 1;
     while (j < args.length && args[j] !== ";" && args[j] !== "+") {
-      innerTokens.push(args[j] === "{}" ? effectiveRoot : args[j]!);
+      // Keep `{}` distinct from `.` so scoped cleanups (`find . -name '*.tmp' -exec rm -rf {} +`)
+      // stay consequential instead of hard-blocked; still catch literal `/` targets and root `find /`.
+      innerTokens.push(args[j] === "{}" && targetsRoot ? "/" : args[j]!);
       j++;
     }
     if (innerTokens.length > 0) {
       const innerBlock = detectBlockedSegment(innerTokens, rawCommand, depth + 1);
       if (innerBlock) return innerBlock;
-      if (searchRoots.some(resolvesToRoot)) {
+      if (targetsRoot) {
         const innerBin = binaryName(unwrapCommandWrappers(innerTokens)[0] ?? "");
         if (innerBin === "rm" || innerBin === "chmod") {
           return `Running ${innerBin} over the root filesystem via find ${flag} is blocked.`;

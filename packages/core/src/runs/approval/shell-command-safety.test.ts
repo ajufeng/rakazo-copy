@@ -25,6 +25,7 @@ describe("classifyShellCommand", () => {
     "/usr/bin/cat README.md",
     "jq '.name' package.json",
     "ls 2>/dev/null",
+    "echo ok # $(rm -rf /)",
   ])("fast-paths pure read-only command: %s", (command) => {
     expect(classifyShellCommand(command).tier).toBe("safe");
   });
@@ -38,6 +39,7 @@ describe("classifyShellCommand", () => {
     ["git branch -D feature", ["git branch"], true],
     ["pnpm install", ["pnpm install"], true],
     ["find . -name '*.tmp' -delete", ["find"], false],
+    ["find . -type f -name '*.tmp' -exec rm -rf {} +", ["find", "rm"], false],
     ["ls && rm foo.txt", ["ls", "rm"], true],
     ["chmod +x deploy.sh", ["chmod"], true],
     ["kubectl -n prod delete pod web-1", ["kubectl delete"], true],

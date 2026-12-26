@@ -306,6 +306,10 @@ function extractSubstitutions(input: string): string[] {
       inDouble = !inDouble;
       continue;
     }
+    if (!inDouble && ch === "#" && (i === 0 || /[\s;|&(\n]/.test(input[i - 1]!))) {
+      while (i < input.length && input[i] !== "\n") i++;
+      continue;
+    }
     if (ch === "$" && next === "(") {
       let depth = 1;
       let j = i + 2;
