@@ -72,6 +72,7 @@ import { conversationGroupId } from "../assembly/run-context.js";
 import {
   persistMessageInTransaction,
   publishMessage,
+  publishOrReplaceRunBlock,
   runLeaseFor,
 } from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
@@ -426,11 +427,15 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
 }
 
 async function postTrialUpgradeCard(ctx: RunContext) {
-  if (ctx.state.trialUpgradePosted || ctx.run.trigger === "routine") return;
-  ctx.state.trialUpgradePosted = true;
+  if (ctx.run.trigger === "routine") return;
   await bestEffort(
     "post trial upgrade card",
-    publishMessage(ctx.deps, ctx.run, "bot", [{ kind: "trial_upgrade", feature: "media" }]),
+    publishOrReplaceRunBlock(
+      ctx.deps,
+      ctx.run,
+      { kind: "trial_upgrade", feature: "media" },
+      (existing) => existing.kind === "trial_upgrade" && existing.feature === "media",
+    ),
   );
 }
 

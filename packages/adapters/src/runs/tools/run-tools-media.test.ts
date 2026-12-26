@@ -66,6 +66,7 @@ function setup(
     id: string;
     threadId: string;
     runId?: string;
+    role?: string;
     blocks: unknown[];
   }[] = [
     {
@@ -140,19 +141,35 @@ function setup(
           findUnique: vi.fn(async () => ({ status: "running" })),
         },
         message: {
-          create: vi.fn(async ({ data }: { data: { blocks: unknown[] } }) => {
-            publishedBlocks.push(data.blocks);
-            return { id: `msg-${publishedBlocks.length}`, seq: 1, ...data };
-          }),
+          create: vi.fn(
+            async ({
+              data,
+            }: {
+              data: { threadId: string; runId?: string; role?: string; blocks: unknown[] };
+            }) => {
+              publishedBlocks.push(data.blocks);
+              const created = { id: `msg-${publishedBlocks.length}`, seq: 1, ...data };
+              messages.push(created);
+              return created;
+            },
+          ),
+          update: vi.fn(
+            async ({ where, data }: { where: { id: string }; data: { blocks: unknown[] } }) => {
+              const target = messages.find((message) => message.id === where.id);
+              if (target) target.blocks = data.blocks;
+              return target ?? { id: where.id, blocks: data.blocks };
+            },
+          ),
           findMany: vi.fn(
             async ({
               where,
             }: {
-              where: { threadId: string; runId?: string; id?: { in: string[] } };
+              where: { threadId: string; runId?: string; role?: string; id?: { in: string[] } };
             }) =>
               messages.filter(
                 (message) =>
                   message.threadId === where.threadId &&
+                  (!where.role || (message.role ?? "user") === where.role) &&
                   (where.id ? where.id.in.includes(message.id) : message.runId === where.runId),
               ),
           ),
