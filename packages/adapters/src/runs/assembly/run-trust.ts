@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { ApprovalMode, MessageBlock } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
   BACKGROUND_HELPER_TRIGGER,
@@ -41,6 +41,7 @@ export function createRunTrustLoaders(
     botId: string;
     taskPrompt: string;
     ownerStartedRun: boolean;
+    directOwnerChatRun?: boolean;
     messagingChannelRun: boolean;
     sourceMessage: { id: string; role: string; blocks: unknown } | null;
     /** The owner's own chat-app message that started a messaging run; absent for anyone else. */
@@ -53,6 +54,7 @@ export function createRunTrustLoaders(
     botId,
     taskPrompt,
     ownerStartedRun,
+    directOwnerChatRun = ownerStartedRun && run.trigger !== "routine",
     messagingChannelRun,
     sourceMessage,
     ownerChatMessageBlocks,
@@ -84,15 +86,15 @@ export function createRunTrustLoaders(
       ),
     ));
   let autoReviewPreferencePromise:
-    | Promise<{ enabled: boolean; skipApprovals: boolean }>
+    | Promise<{ enabled: boolean; skipApprovals: boolean; awayMode?: ApprovalMode | null }>
     | undefined;
   const loadAutoReviewPreference = () => {
     autoReviewPreferencePromise ??= findAutoReviewPreference(deps.prisma, {
       userId: run.userId,
       spaceId: run.spaceId,
     }).then((row) => {
-      if (row?.skipApprovals) autoReviewPreferencePromise = undefined;
-      return row ?? { enabled: true, skipApprovals: false };
+      if (row?.skipApprovals || row?.awayMode === "never") autoReviewPreferencePromise = undefined;
+      return row ?? { enabled: true, skipApprovals: false, awayMode: null };
     });
     return autoReviewPreferencePromise;
   };
@@ -248,6 +250,7 @@ export function createRunTrustLoaders(
       }),
     );
   return {
+    directOwnerChatRun,
     loadApprovalRules,
     forgetApprovalRules,
     loadApprovalModel,
