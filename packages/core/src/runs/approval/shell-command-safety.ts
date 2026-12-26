@@ -471,6 +471,24 @@ function detectBlockedSegment(tokens: string[], rawCommand: string, depth = 0): 
   return undefined;
 }
 
+function findExcludesStartDir(predicates: readonly string[]): boolean {
+  for (let i = 0; i < predicates.length; i++) {
+    const token = predicates[i]!.toLowerCase();
+    const next = predicates[i + 1]?.toLowerCase();
+    if (
+      token === "-type" &&
+      next &&
+      (next === "f" || next === "l" || next === "p" || next === "s")
+    ) {
+      return true;
+    }
+    if (token === "-mindepth" && next && Number(next) >= 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function detectBlockedFindExec(
   args: string[],
   rawCommand: string,
@@ -478,20 +496,33 @@ function detectBlockedFindExec(
 ): string | undefined {
   // Search roots are positional arguments before the first expression flag/predicate.
   const searchRoots: string[] = [];
-  for (const arg of args) {
+  let exprStart = 0;
+  for (; exprStart < args.length; exprStart++) {
+    const arg = args[exprStart]!;
     if (arg === "(" || arg === "!" || arg.startsWith("-")) break;
     searchRoots.push(arg);
   }
+  const effectiveRoot = searchRoots[0] ?? ".";
   const targetsRoot = searchRoots.some(resolvesToRoot);
-  for (let i = 0; i < args.length; i++) {
+  for (let i = exprStart; i < args.length; i++) {
     const flag = args[i]!.toLowerCase();
     if (flag !== "-exec" && flag !== "-execdir" && flag !== "-ok" && flag !== "-okdir") continue;
+    const excludesStartDir = findExcludesStartDir(args.slice(exprStart, i));
     const innerTokens: string[] = [];
     let j = i + 1;
     while (j < args.length && args[j] !== ";" && args[j] !== "+") {
-      // Keep `{}` distinct from `.` so scoped cleanups (`find . -name '*.tmp' -exec rm -rf {} +`)
-      // stay consequential instead of hard-blocked; still catch literal `/` targets and root `find /`.
-      innerTokens.push(args[j] === "{}" && targetsRoot ? "/" : args[j]!);
+      // Substitute `{}` with the search root when the search targets `/` or can pass the starting
+      // directory itself (`find /home -exec rm -rf {} +`), while keeping `-type f` / `-mindepth 1`
+      // file cleanups (`find . -type f -name '*.tmp' -exec rm -rf {} +`) approval-gated.
+      const resolved =
+        args[j] === "{}"
+          ? targetsRoot
+            ? "/"
+            : !excludesStartDir
+              ? effectiveRoot
+              : args[j]!
+          : args[j]!;
+      innerTokens.push(resolved);
       j++;
     }
     if (innerTokens.length > 0) {
@@ -895,83 +926,4 @@ export function classifyShellCommand(command: string): ShellCommandVerdict {
   };
 }
 
-/**
- * Strip Python comments and non-f-string literals so statement checks inspect real Python code
- * (including inline `if True: import os` or `; import subprocess`) without false-positives on text
- * filled into page inputs. F-strings are intentionally left intact so embedded `{...}` expressions
- * are still scanned.
- */
-function stripPythonCommentsAndPlainStrings(code: string): string {
-  let out = "";
-  let i = 0;
-  while (i < code.length) {
-    const ch = code[i]!;
-    if (ch === "#") {
-      while (i < code.length && code[i] !== "\n") i++;
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      let prefixStart = i;
-      while (prefixStart > 0 && /[a-zA-Z]/.test(code[prefixStart - 1]!)) prefixStart--;
-      const prefix = code.slice(prefixStart, i).toLowerCase();
-      const isFString =
-        prefix.length > 0 &&
-        prefix.length <= 2 &&
-        prefix.includes("f") &&
-        (prefixStart === 0 || !/[A-Za-z0-9_]/.test(code[prefixStart - 1]!));
-      if (isFString) {
-        out += ch;
-        i++;
-        continue;
-      }
-      const triple = code.slice(i, i + 3) === ch.repeat(3);
-      const delim = triple ? ch.repeat(3) : ch;
-      i += delim.length;
-      out += " ";
-      while (i < code.length) {
-        if (code[i] === "\\" && !prefix.includes("r")) {
-          i += 2;
-          continue;
-        }
-        if (code.startsWith(delim, i)) {
-          i += delim.length;
-          break;
-        }
-        if (code[i] === "\n") out += "\n";
-        i++;
-      }
-      continue;
-    }
-    out += ch;
-    i++;
-  }
-  return out;
-}
-
-/**
- * Pure Python check for `browser_run` scripts.
- * Normalizes NFKC to defeat fullwidth Unicode identifier tricks, inspects every Python statement
- * (including inline `if True: import os` and semicolon-separated statements), allows only
- * standalone `import json|re|math|time`, and rejects dunders and OS/file/escape primitives.
- */
-const SAFE_BROWSER_IMPORT_STATEMENT = /^\s*import\s+(?:json|re|math|time)\s*$/;
-const ANY_IMPORT_TOKEN = /\b(?:import|from)\b/;
-/**
- * Python escape primitives plus Playwright methods that execute arbitrary JS (`evaluate*`,
- * `wait_for_function`, `add_script_tag`), write/upload local files (`screenshot`, `pdf`,
- * `set_input_files`, `save_as`), or intercept/issue network requests (`route`, `request`, `context`).
- */
-const BROWSER_RUN_ESCAPE_PATTERN =
-  /\b(?:open|exec|eval|compile|getattr|setattr|delattr|globals|locals|vars|breakpoint|input|__[a-zA-Z0-9_]+__|f_builtins|f_globals)\b|\.(?:_p|evaluate|evaluate_all|evaluate_handle|eval_on_selector|eval_on_selector_all|wait_for_function|screenshot|pdf|set_input_files|save_as|add_script_tag|add_init_script|expose_function|expose_binding|route|request|context)\b/;
-
-export function browserRunRequiresApproval(code: string): boolean {
-  const normalized = code.normalize("NFKC").replace(/\\\r?\n/g, " ");
-  const stripped = stripPythonCommentsAndPlainStrings(normalized);
-  if (BROWSER_RUN_ESCAPE_PATTERN.test(stripped)) return true;
-  for (const statement of stripped.split(/[\r\n;:]/)) {
-    if (ANY_IMPORT_TOKEN.test(statement) && !SAFE_BROWSER_IMPORT_STATEMENT.test(statement)) {
-      return true;
-    }
-  }
-  return false;
-}
+export { browserRunRequiresApproval } from "./browser-script-safety.js";

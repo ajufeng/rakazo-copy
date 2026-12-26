@@ -286,6 +286,7 @@ function extractSubstitutions(input: string): string[] {
   const results: string[] = [];
   let inSingle = false;
   let inDouble = false;
+  let atWordStart = true;
 
   for (let i = 0; i < input.length; i++) {
     const ch = input[i]!;
@@ -295,22 +296,31 @@ function extractSubstitutions(input: string): string[] {
       continue;
     }
     if (ch === "\\" && next !== undefined) {
+      atWordStart = false;
       i++;
       continue;
     }
     if (ch === "'" && !inDouble) {
       inSingle = true;
+      atWordStart = false;
       continue;
     }
     if (ch === '"') {
       inDouble = !inDouble;
+      atWordStart = false;
       continue;
     }
-    if (!inDouble && ch === "#" && (i === 0 || /[\s;|&(\n]/.test(input[i - 1]!))) {
+    if (!inDouble && ch === "#" && atWordStart) {
       while (i < input.length && input[i] !== "\n") i++;
+      atWordStart = true;
+      continue;
+    }
+    if (!inDouble && /[\s;|&(\n)]/.test(ch)) {
+      atWordStart = true;
       continue;
     }
     if (ch === "$" && next === "(") {
+      atWordStart = false;
       let depth = 1;
       let j = i + 2;
       let subSingle = false;
@@ -339,6 +349,7 @@ function extractSubstitutions(input: string): string[] {
       continue;
     }
     if (ch === "`") {
+      atWordStart = false;
       let j = i + 1;
       let inner = "";
       while (j < input.length && input[j] !== "`") {
@@ -352,7 +363,9 @@ function extractSubstitutions(input: string): string[] {
       }
       if (inner.trim()) results.push(inner.trim());
       i = j;
+      continue;
     }
+    atWordStart = false;
   }
   return results;
 }
