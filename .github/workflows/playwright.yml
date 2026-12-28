@@ -46,12 +46,56 @@ env:
   TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: mirror.gcr.io/
 
 jobs:
+  benchmark:
+    if: github.event_name == 'workflow_dispatch' && github.workflow == 'Playwright'
+    name: ${{ matrix.mode }} / ${{ matrix.part == 'page-browser' && 1 || matrix.workers }} workers / ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [stock, adapter, blood]
+        workers: [2, 4]
+        part: [1, 2, 3, 4, 5, 6, page-browser, pages]
+        exclude:
+          - part: page-browser
+            workers: 4
+          - part: pages
+            workers: 4
+    env:
+      PART: ${{ matrix.part }}
+      MODE: ${{ matrix.mode }}
+      E2E_WORKERS: ${{ matrix.part == 'page-browser' && '1' || matrix.workers }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/start-postgres
+      - uses: ./.github/actions/setup-workspace
+      - name: Install fonts
+        continue-on-error: true
+        run: sudo apt-get install -y fonts-noto-cjk
+      - name: Install agent-browser
+        if: matrix.part == 'page-browser'
+        run: |
+          infra/sandboxes/computer/install-agent-browser.sh "$RUNNER_TEMP/agent-browser"
+          echo "RAKAZO_AGENT_BROWSER=$RUNNER_TEMP/agent-browser/agent-browser" >> "$GITHUB_ENV"
+      - run: bash .github/actions/start-postgres/wait.sh
+      - run: bash .github/scripts/browser-benchmark.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: metrics-${{ matrix.mode }}-${{ matrix.workers }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/metrics.json
+          if-no-files-found: error
+          retention-days: 7
+
   # Pull requests run 6 balanced smoke shards (core user journeys only) to keep CI near two minutes.
   # Nightly runs 6 shards plus the two dedicated heavy jobs (page-browser, pages) across the full suite.
   # Postgres boots beside checkout and install instead of inside the Playwright step via Testcontainers.
   shard:
     name: Web E2E (${{ matrix.shard }}/6)
-    if: inputs.e2e != 'false'
+    if: (github.event_name != 'workflow_dispatch' || github.workflow != 'Playwright') && inputs.e2e != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -150,7 +194,7 @@ jobs:
   # page-browser keeps one worker: its helper launches a second Chromium and flakes under peer load.
   heavy:
     name: Web E2E (${{ matrix.spec }})
-    if: inputs.e2e != 'false' && inputs.nightly
+    if: (github.event_name != 'workflow_dispatch' || github.workflow != 'Playwright') && inputs.e2e != 'false' && inputs.nightly
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -204,7 +248,7 @@ jobs:
   # slowest shard no longer waits on them after its own tests finish.
   www-screenshots:
     name: Marketing homepage screenshots
-    if: inputs.www != 'false'
+    if: (github.event_name != 'workflow_dispatch' || github.workflow != 'Playwright') && inputs.www != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -235,7 +279,7 @@ jobs:
   playwright:
     name: Web E2E
     needs: [shard, heavy, www-screenshots]
-    if: ${{ !cancelled() && (inputs.e2e != 'false' || inputs.www != 'false') }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Playwright') && (inputs.e2e != 'false' || inputs.www != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
