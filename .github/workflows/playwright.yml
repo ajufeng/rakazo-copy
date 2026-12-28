@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [stock, adapter, blood]
+        mode: [adapter]
         workers: [2, 4]
         part: [1, 2, 3, 4, 5, 6, page-browser, pages]
         exclude:

@@ -20,7 +20,7 @@ fi
 if [[ "$MODE" != stock ]]; then
   find apps/web/e2e -name '*.ts' -exec sed -i 's|"@playwright/test"|"bloodwright-core/test"|g' {} +
 fi
-sed -i "/^    baseURL,/a\    launchOptions: { executablePath: \"$shell\" }," apps/web/playwright.config.ts
+sed -i "/^    baseURL,/a\    launchOptions: { chromiumSandbox: false, executablePath: \"$shell\" }," apps/web/playwright.config.ts
 rm "$modules/.bin/playwright"
 printf '%s\n' '#!/bin/bash' 'exec python3 "$GITHUB_WORKSPACE/.github/scripts/browser-benchmark.py" "$@"' > "$modules/.bin/playwright"
 chmod +x "$modules/.bin/playwright"
