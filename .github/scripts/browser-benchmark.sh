@@ -24,8 +24,4 @@ sed -i "/^    baseURL,/a\    launchOptions: { chromiumSandbox: false, executable
 rm "$modules/.bin/playwright"
 printf '%s\n' '#!/bin/bash' 'exec python3 "$GITHUB_WORKSPACE/.github/scripts/browser-benchmark.py" "$@"' > "$modules/.bin/playwright"
 chmod +x "$modules/.bin/playwright"
-if [[ "$PART" =~ ^[0-9]+$ ]]; then
-  E2E_SKIP_HEAVY=1 pnpm test:e2e -- --shard="$PART/6"
-else
-  pnpm test:e2e -- --spec="$PART.spec.ts"
-fi
+pnpm test:e2e

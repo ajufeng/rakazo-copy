@@ -48,24 +48,19 @@ env:
 jobs:
   benchmark:
     if: github.event_name == 'workflow_dispatch' && github.workflow == 'Playwright'
-    name: ${{ matrix.mode }} / ${{ matrix.part == 'page-browser' && 1 || matrix.workers }} workers / ${{ matrix.part }}
+    name: ${{ matrix.mode }} / 2 workers / trial ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
-        mode: [adapter]
-        workers: [2, 4]
-        part: [1, 2, 3, 4, 5, 6, page-browser, pages]
-        exclude:
-          - part: page-browser
-            workers: 4
-          - part: pages
-            workers: 4
+        mode: [stock, adapter, blood]
+        workers: [2]
+        part: [1, 2, 3]
     env:
       PART: ${{ matrix.part }}
       MODE: ${{ matrix.mode }}
-      E2E_WORKERS: ${{ matrix.part == 'page-browser' && '1' || matrix.workers }}
+      E2E_WORKERS: ${{ matrix.workers }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -75,11 +70,6 @@ jobs:
       - name: Install fonts
         continue-on-error: true
         run: sudo apt-get install -y fonts-noto-cjk
-      - name: Install agent-browser
-        if: matrix.part == 'page-browser'
-        run: |
-          infra/sandboxes/computer/install-agent-browser.sh "$RUNNER_TEMP/agent-browser"
-          echo "RAKAZO_AGENT_BROWSER=$RUNNER_TEMP/agent-browser/agent-browser" >> "$GITHUB_ENV"
       - run: bash .github/actions/start-postgres/wait.sh
       - run: bash .github/scripts/browser-benchmark.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

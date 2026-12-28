@@ -13,6 +13,7 @@ if "--list" in cli or "test" not in cli:
 
 out = Path(os.environ["RUNNER_TEMP"])
 report = out / "report.json"
+cli.extend(["--test-list", os.environ["GITHUB_WORKSPACE"] + "/.github/scripts/shared-browser-tests.txt"])
 start = time.monotonic()
 proc = subprocess.Popen([*cli, "--reporter=list,json"],
                         env=dict(os.environ, PLAYWRIGHT_JSON_OUTPUT_FILE=str(report)))
@@ -50,7 +51,7 @@ if report.exists():
     def results(suite):
         for spec in suite.get("specs", []):
             for test in spec["tests"]:
-                yield [spec["file"], spec["line"], spec["title"], test["status"]]
+                yield [spec["file"], spec["line"], spec["title"], test["status"], sum(r["duration"] for r in test["results"]) ]
         for child in suite.get("suites", []):
             yield from results(child)
     stats["tests"] = list(results(data))

@@ -1,0 +1,153 @@
+[chromium] › account/auth-lifecycle.spec.ts:11:1 › sign-up stays blank until session and sign-in options are ready
+[chromium] › account/auth-lifecycle.spec.ts:52:1 › signup suggests a fix for a mistyped email domain
+[chromium] › account/auth-lifecycle.spec.ts:82:1 › restricted signup waits for mailbox verification
+[chromium] › account/auth-lifecycle.spec.ts:112:1 › a new visitor opening the app lands on sign up, fits a narrow phone, and can switch to sign in
+[chromium] › account/auth-lifecycle.spec.ts:134:1 › a deactivated account's sign-in says so
+[chromium] › account/auth-lifecycle.spec.ts:142:1 › a browser outside the desktop app opens sign-in on its local server
+[chromium] › account/auth-lifecycle.spec.ts:167:1 › an unknown page offers a way home
+[chromium] › account/first-account-setup.spec.ts:20:1 › a fresh deployment explains where to get its first-account link
+[chromium] › account/first-account-setup.spec.ts:36:1 › the setup link still works after refreshing the form
+[chromium] › account/first-account-setup.spec.ts:50:1 › a setup link stays private when loading sign-in options fails
+[chromium] › account/first-account-setup.spec.ts:62:1 › a rejected setup link returns to the setup instructions
+[chromium] › account/first-account-setup.spec.ts:78:1 › a failed automatic sign-in after setup lets the owner sign in again
+[chromium] › account/first-account-setup.spec.ts:93:1 › the setup form offers to correct a likely email typo before submitting
+[chromium] › account/first-account-setup.spec.ts:113:1 › a setup form opened before another claim redirects to sign-in
+[chromium] › account/reconnect-loading-motion.spec.ts:5:3 › reconnect loading follows the motion preference: no-preference
+[chromium] › account/reconnect-loading-motion.spec.ts:5:3 › reconnect loading follows the motion preference: reduce
+[chromium] › account/social-sign-in.spec.ts:35:1 › desktop can cancel browser sign-in and start again
+[chromium] › account/social-sign-in.spec.ts:67:1 › sign-in offers Google and Apple before email
+[chromium] › account/social-sign-in.spec.ts:139:3 › /sign-in email form follows browser history and survives reload
+[chromium] › account/social-sign-in.spec.ts:139:3 › /sign-up email form follows browser history and survives reload
+[chromium] › account/social-sign-in.spec.ts:169:3 › /sign-in ignores an email-code response after browser Back
+[chromium] › account/social-sign-in.spec.ts:169:3 › /sign-up ignores an email-code response after browser Back
+[chromium] › account/social-sign-in.spec.ts:201:1 › returning people see the sign-in method they used last
+[chromium] › account/social-sign-in.spec.ts:223:1 › a successful email sign-up is remembered for the next sign-in
+[chromium] › account/social-sign-in.spec.ts:234:1 › one provider spans the chooser row
+[chromium] › account/social-sign-in.spec.ts:252:1 › sign-in hides the chooser when none are configured
+[chromium] › account/social-sign-in.spec.ts:265:1 › chooser stacks the providers on a phone
+[chromium] › account/social-sign-in.spec.ts:279:1 › provider-only sign-in keeps both provider actions as buttons
+[chromium] › account/social-sign-in.spec.ts:336:1 › provider errors stay centered below a contained stack
+[chromium] › account/social-sign-in.spec.ts:374:1 › long organization names stay inside the sign-in card
+[chromium] › approvals/agent-connection-approval.spec.ts:5:3 › connection card identifies the requester and approve decision
+[chromium] › approvals/agent-connection-approval.spec.ts:5:3 › connection card identifies the requester and decline decision
+[chromium] › approvals/approval-rule-suggestion.spec.ts:4:1 › a suggested approval rule shows the rule, applies only on a tap and reads Approved after
+[chromium] › approvals/approval-rule-suggestion.spec.ts:20:1 › the owner sees the email and can choose a mailbox-specific approval
+[chromium] › approvals/approval-rules-settings.spec.ts:57:1 › shows the scope of an approval that saves multiple rules
+[chromium] › approvals/credit-codes.spec.ts:4:1 › an account owner redeems a credit code from a link
+[chromium] › approvals/credit-codes.spec.ts:21:1 › an unverified account is sent a code to verify its email before redeeming
+[chromium] › approvals/instruction-update-diff.spec.ts:3:1 › an instruction change shows only the changed lines
+[chromium] › approvals/outgoing-draft.spec.ts:4:1 › an outgoing email can be reviewed and edited before sending
+[chromium] › approvals/outgoing-draft.spec.ts:30:1 › a public reply can be edited and posted without a recipient
+[chromium] › approvals/outgoing-draft.spec.ts:47:1 › a batched app action approval shows its details and controls
+[chromium] › approvals/routine-update-review.spec.ts:3:1 › a routine approval explains the change and lets people compare instructions
+[chromium] › bots/avatar-motion.spec.ts:5:1 › photo working avatars show a visible ring while idle avatars stay plain
+[chromium] › bots/avatar-motion.spec.ts:49:1 › photo avatar animations stay still when reduced motion is enabled
+[chromium] › bots/avatar-motion.spec.ts:80:1 › working studio shapes move their body like organic avatars, with no ring
+[chromium] › bots/logo-avatar-motion-conformance.spec.ts:13:3 › computer CSS matches the shared native sampler across seeded phases and themes
+[chromium] › bots/logo-avatar-motion-conformance.spec.ts:13:3 › reading CSS matches the shared native sampler across seeded phases and themes
+[chromium] › bots/logo-avatar-motion-conformance.spec.ts:13:3 › thinking CSS matches the shared native sampler across seeded phases and themes
+[chromium] › bots/logo-avatar-motion-conformance.spec.ts:13:3 › writing CSS matches the shared native sampler across seeded phases and themes
+[chromium] › bots/logo-avatars.spec.ts:14:1 › renders the real logo in every requested pose in both themes
+[chromium] › bots/logo-avatars.spec.ts:43:1 › resolves real public event shapes without pretending unknown work is thinking
+[chromium] › bots/logo-avatars.spec.ts:71:1 › motion changes the gaze, transitions smoothly and stops under reduced motion
+[chromium] › bots/logo-avatars.spec.ts:116:1 › logo bodies are vector-only and do not request a body raster
+[chromium] › bots/logo-avatars.spec.ts:130:1 › same-state bots keep independent clocks and survive parent rerenders
+[chromium] › bots/logo-avatars.spec.ts:253:1 › all native tracks close in pose and velocity at their own and common loop boundaries
+[chromium] › bots/logo-avatars.spec.ts:329:1 › activity changes keep elapsed phase and interrupted fades settle to one layer
+[chromium] › bots/logo-avatars.spec.ts:359:1 › writing keeps the head level with a small vertical typing cadence at avatar sizes
+[chromium] › bots/logo-avatars.spec.ts:412:1 › thinking ponders in one direction with a long squint and a small reconsideration
+[chromium] › bots/logo-avatars.spec.ts:632:1 › reading advances lines, typing taps keys, and computer use follows a cursor selection
+[chromium] › bots/logo-avatars.spec.ts:702:1 › native small-size indicators keep one-pixel strokes and omit fine detail in both themes
+[chromium] › bots/logo-avatars.spec.ts:738:1 › directional vector rim follows the source edge falloff without whitening the face
+[chromium] › bots/logo-avatars.spec.ts:834:1 › new activity does not restart an existing outgoing fade
+[chromium] › chat/chart-export.spec.ts:7:3 › exported legend fits a 160px canvas
+[chromium] › chat/chart-export.spec.ts:7:3 › exported legend fits a 320px canvas
+[chromium] › chat/chart-export.spec.ts:7:3 › exported legend fits a 640px canvas
+[chromium] › chat/chart-export.spec.ts:7:3 › exported legend fits a 64px canvas
+[chromium] › chat/chart-export.spec.ts:55:3 › exported graphemes keep natural proportions at 160px
+[chromium] › chat/chart-export.spec.ts:55:3 › exported graphemes keep natural proportions at 40px
+[chromium] › chat/chart-links.spec.ts:10:1 › chart links cannot execute script when clicked or expanded
+[chromium] › chat/chart-links.spec.ts:53:5 › 1280px chart layout › chart fills its transcript bubble at 1280px without horizontal overflow
+[chromium] › chat/chart-links.spec.ts:53:5 › 375px chart layout › chart fills its transcript bubble at 375px without horizontal overflow
+[chromium] › chat/chat-progress-messages.spec.ts:13:1 › chat shows mid-turn progress without Working…
+[chromium] › chat/chat-progress-messages.spec.ts:43:1 › quota wait preserves the unfinished response
+[chromium] › chat/cloud-agent-card.spec.ts:4:1 › long task labels wrap inside the card and keep the status visible
+[chromium] › chat/feedback-receipt.spec.ts:4:1 › the chat shows a submitted feedback receipt and can copy its reference
+[chromium] › chat/markdown-diagram.spec.ts:35:1 › a mermaid fence is drawn as a themed, copyable diagram in place of its code block
+[chromium] › chat/markdown-diagram.spec.ts:79:1 › a wide diagram scrolls on a phone instead of shrinking its text away
+[chromium] › chat/markdown-diagram.spec.ts:175:1 › mixed paragraphs follow each block's direction while streaming and finished
+[chromium] › chat/markdown-diagram.spec.ts:230:1 › mixed lists and quotes align markers and borders to their opening block
+[chromium] › chat/markdown-diagram.spec.ts:320:1 › leading inline code and math stay LTR without forcing Arabic prose LTR
+[chromium] › chat/markdown-diagram.spec.ts:369:1 › Mermaid loads only for a message with a diagram
+[chromium] › chat/markdown-math.spec.ts:4:1 › a bot reply typesets inline and display equations
+[chromium] › chat/markdown-table.spec.ts:21:1 › markdown tables render as an interactive card
+[chromium] › chat/markdown-table.spec.ts:93:1 › rich table links participate in dialog keyboard navigation
+[chromium] › chat/markdown-table.spec.ts:132:1 › rich table cells stay associated through sorting
+[chromium] › chat/markdown-table.spec.ts:163:1 › long cell content wraps instead of truncating
+[chromium] › chat/markdown-table.spec.ts:202:1 › nested table dialogs close independently
+[chromium] › chat/markdown-table.spec.ts:220:1 › backdrop dismissal restores focus and page scroll
+[chromium] › chat/markdown-table.spec.ts:235:1 › streaming rows preserve state while schema changes reset it
+[chromium] › chat/markdown-table.spec.ts:277:1 › table chrome follows right-to-left direction
+[chromium] › chat/markdown-table.spec.ts:304:1 › an English introduction does not set the direction of a following RTL table
+[chromium] › chat/markdown-table.spec.ts:345:1 › sorting announces the new order and disambiguates header labels
+[chromium] › chat/markdown-table.spec.ts:359:3 › touch table controls › toolbar controls are visible, large enough, and do not cover the table
+[chromium] › chat/markdown-table.spec.ts:401:1 › failed table copy offers selected text
+[chromium] › chat/mcp-approval-card.spec.ts:6:1 › MCP approval card keeps actions horizontal with primary on the right across widths and themes
+[chromium] › chat/mixed-arabic.spec.ts:4:1 › directs mixed Arabic-English text by its majority script
+[chromium] › chat/peer-rich-replies.spec.ts:4:1 › peer conversation shows files, charts and unavailable page cards
+[chromium] › chat/products.spec.ts:17:7 › 1280px product cards › displays product cards in dark
+[chromium] › chat/products.spec.ts:17:7 › 375px product cards › displays product cards in dark
+[chromium] › chat/products.spec.ts:17:7 › 320px product cards › displays product cards in dark
+[chromium] › chat/products.spec.ts:17:7 › 1280px product cards › displays product cards in light
+[chromium] › chat/products.spec.ts:17:7 › 375px product cards › displays product cards in light
+[chromium] › chat/products.spec.ts:17:7 › 320px product cards › displays product cards in light
+[chromium] › chat/products.spec.ts:104:1 › hotel cards offer booking without a cart when listings have no photos
+[chromium] › chat/rtl-markdown-table.spec.ts:4:1 › a bot reply shows right-to-left and left-to-right Markdown tables
+[chromium] › chat/tool-activity.spec.ts:45:1 › tool activity shows for live and finished runs when the user turned it on
+[chromium] › chat/transcript-no-sideways-scroll.spec.ts:4:1 › the chat never scrolls sideways, even with card actions showing in a narrow window
+[chromium] › chat/transcript-no-sideways-scroll.spec.ts:20:1 › the login action sits below the site in a narrow chat
+[chromium] › chat/transcript-width.spec.ts:24:1 › card actions sit beside the card without scrolling the chat sideways
+[chromium] › computers/computer-screen.spec.ts:6:1 › an isolated embedded runtime loads its decoder and connects to a TLS gateway
+[chromium] › computers/mobile-computer-keyboard.spec.ts:86:1 › touch users can open and dismiss the remote computer keyboard
+[chromium] › computers/mobile-computer-keyboard.spec.ts:168:1 › touch users can paste clipboard text without a keyboard chord
+[chromium] › computers/mobile-computer-keyboard.spec.ts:182:1 › Paste focuses the keyboard when the clipboard API is denied
+[chromium] › computers/mobile-computer-keyboard.spec.ts:204:1 › desktop embed hides touch computer chrome
+[chromium] › computers/mobile-computer-keyboard.spec.ts:213:1 › view-only previews expose no keyboard or touch controls
+[chromium] › computers/screen-proxy-isolation.spec.ts:291:5 › screen response isolation in development › a browser holding an old copy still gets the rewritten page, never stored
+[chromium] › computers/screen-proxy-isolation.spec.ts:291:5 › screen response isolation in preview › a browser holding an old copy still gets the rewritten page, never stored
+[chromium] › computers/screen-proxy-isolation.spec.ts:306:5 › screen response isolation in development › a status-only probe is answered after the access check and never reaches the computer
+[chromium] › computers/screen-proxy-isolation.spec.ts:306:5 › screen response isolation in preview › a status-only probe is answered after the access check and never reaches the computer
+[chromium] › computers/screen-proxy-isolation.spec.ts:325:5 › screen response isolation in preview › a client that resets during the access check does not stop the server
+[chromium] › computers/screen-proxy-isolation.spec.ts:367:5 › screen response isolation in preview › an upgrade to a non-screen path that resets does not stop the server
+[chromium] › computers/screen-proxy-isolation.spec.ts:388:5 › screen response isolation in development › revocation blocks replay and closes an already connected socket
+[chromium] › computers/screen-proxy-isolation.spec.ts:388:5 › screen response isolation in preview › revocation blocks replay and closes an already connected socket
+[chromium] › gallery.spec.ts:7:1 › gallery keeps a paginated call closed and its follow-up visible
+[chromium] › gallery.spec.ts:19:1 › gallery shows a tool's question as plain text with its form
+[chromium] › gallery.spec.ts:39:1 › gallery renders a question's Markdown detail and keeps a draft as written
+[chromium] › gallery.spec.ts:62:1 › gallery shows routine changes as small rows
+[chromium] › meetings/meeting-media.spec.ts:27:1 › the branded meeting page captures audio, plays a reply and interrupts it
+[chromium] › pages/page-gallery.spec.ts:73:5 › English page gallery › a dot brings its photo into view and is the only one marked
+[chromium] › pages/page-gallery.spec.ts:73:5 › Hebrew page gallery › a dot brings its photo into view and is the only one marked
+[chromium] › pages/page-gallery.spec.ts:85:5 › English page gallery › scrolling to a photo marks its dot and never leaves none
+[chromium] › pages/page-gallery.spec.ts:85:5 › Hebrew page gallery › scrolling to a photo marks its dot and never leaves none
+[chromium] › pages/page-gallery.spec.ts:94:5 › English page gallery › arrow keys follow the way the photos lie and stop at both ends
+[chromium] › pages/page-gallery.spec.ts:94:5 › Hebrew page gallery › arrow keys follow the way the photos lie and stop at both ends
+[chromium] › pages/page-gallery.spec.ts:114:5 › English page gallery › arrows on hover sit on the side they lead to and step the photos
+[chromium] › pages/page-gallery.spec.ts:114:5 › Hebrew page gallery › arrows on hover sit on the side they lead to and step the photos
+[chromium] › pages/page-gallery.spec.ts:142:1 › two quick Next clicks advance through two photos
+[chromium] › pages/page-gallery.spec.ts:150:1 › a photo opens when clicked beside the dots
+[chromium] › pages/page-kit-checklist-rtl.spec.ts:8:3 › checklist notes align with task text in ltr
+[chromium] › pages/page-kit-checklist-rtl.spec.ts:8:3 › checklist notes align with task text in rtl
+[chromium] › pages/page-kit-column-series-comparison.spec.ts:5:1 › ColumnSeries draws a comparison series in quiet grey beside the primary one
+[chromium] › pages/page-plot.spec.ts:7:1 › a chat plot fits a Page alongside an existing chart and resizes with it
+[chromium] › product-restock.spec.ts:12:1 › a sold-out product card offers a restock notification
+[chromium] › settings/mcp-app.spec.ts:38:1 › an MCP server's app shows its tool result in the chat
+[chromium] › settings/mcp-app.spec.ts:58:1 › a loading app holds its place until it starts
+[chromium] › settings/mcp-app.spec.ts:72:1 › an app with nothing to show leaves no empty card
+[chromium] › settings/mcp-app.spec.ts:93:1 › the app can only suggest a message or open a link after a click
+[chromium] › settings/mcp-oauth.spec.ts:46:1 › shows the account and permissions before an MCP client gets access
+[chromium] › shell/window-chrome.spec.ts:28:3 › linux native frame matches the Web header layout
+[chromium] › shell/window-chrome.spec.ts:28:3 › win32 native frame matches the Web header layout
+[chromium] › shell/window-chrome.spec.ts:28:3 › window controls: darwin, native frame false
+[chromium] › shell/window-chrome.spec.ts:28:3 › window controls: linux, native frame false
+[chromium] › shell/window-chrome.spec.ts:28:3 › window controls: win32, native frame false
