@@ -3,6 +3,7 @@ import type { ModelRoleView } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   compatibleEndpointPresets,
+  connectionProviderName,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   providerDisplayName,
   savedCompatibleEndpointMatches,
@@ -223,7 +224,7 @@ export default function Models() {
       if (grouped.has(entry.provider)) continue;
       grouped.set(entry.provider, {
         id: entry.provider,
-        name: providerDisplayName(localizeModelEntry(entry)),
+        name: connectionProviderName(localizeModelEntry(entry)),
         ...(entry.auth ? { auth: entry.auth } : {}),
       });
     }
